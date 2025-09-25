@@ -103,16 +103,25 @@ class HybridClassifier:
 
         for seq, seq_id in zip(sequences, seq_ids):
             seq_len, n_count = len(seq), seq.upper().count('N')
-            passes_qc, reasons = True, []
-            if not (min_len <= seq_len <= max_len):
-                passes_qc, reasons.append(f"Length ({seq_len} bp) outside range [{min_len}-{max_len}]") = False, []
-            if n_count > max_n:
-                passes_qc, reasons.append(f"Ambiguous bases ({n_count}) exceeds max ({max_n})") = False, []
             
+            passes_qc = True
+            reasons = []
+
+            # --- START OF FIX ---
+            if not (min_len <= seq_len <= max_len):
+                passes_qc = False
+                reasons.append(f"Length ({seq_len} bp) outside range [{min_len}-{max_len}]")
+            
+            if n_count > max_n:
+                passes_qc = False
+                reasons.append(f"Ambiguous bases ({n_count}) exceeds max ({max_n})")
+            # --- END OF FIX ---
+
             if passes_qc:
                 passed_sequences.append(seq)
                 passed_ids.append(seq_id)
             else:
                 removed_report.append({'Sequence_ID': seq_id, 'Reason for Removal': '; '.join(reasons)})
+        
         logger.info(f"Quality Filter Complete: {len(passed_sequences)} out of {initial_count} sequences passed.")
         return passed_sequences, passed_ids, removed_report
