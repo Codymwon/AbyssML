@@ -106,12 +106,13 @@ class UnsupervisedEDNAExplorer:
         self.autoencoder.fit(train_dataset, validation_data=val_dataset, epochs=epochs, callbacks=callbacks, verbose=1)
         logger.info("Training complete.")
 
-    def save_model(self, path="models/unsupervised"):
-        os.makedirs(path, exist_ok=True)
-        self.autoencoder.save(os.path.join(path, "autoencoder.keras"))
-        self.encoder.save(os.path.join(path, "encoder.keras"))
-        logger.info(f"Unsupervised models saved to {path}")
-
+    def save_model(self, model_path="models/unsupervised"):
+        """Saves the autoencoder and encoder models."""
+        os.makedirs(model_path, exist_ok=True)
+        self.autoencoder.save(os.path.join(model_path, "autoencoder.keras"))
+        self.encoder.save(os.path.join(model_path, "encoder.keras"))
+        logger.info(f"Unsupervised models saved to {model_path}")
+        
     def _sequence_to_numerical(self, seq):
         num_seq = [self.nucleotide_map.get(base.upper(), 0) for base in seq]
         if len(num_seq) > self.max_seq_length:
