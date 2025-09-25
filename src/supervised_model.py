@@ -20,10 +20,6 @@ from sklearn.utils.class_weight import compute_class_weight
 logger = logging.getLogger(__name__)
 
 class SupervisedEDNAClassifier:
-    """
-    A robust supervised model with an advanced architecture and class weighting
-    to produce accurate, reliable hierarchical classifications.
-    """
     def __init__(self, max_seq_length=352, embedding_dim=128, dropout_rate=0.5, l2_lambda=1e-4):
         self.max_seq_length = max_seq_length
         self.embedding_dim = embedding_dim
