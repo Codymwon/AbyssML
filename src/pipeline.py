@@ -44,22 +44,34 @@ class HybridClassifier:
         return np.array(num_seq, dtype=np.int32)
 
     def classify_fasta(self, fasta_file, min_len=200, max_len=500, max_n=10, min_cluster_size=3):
+        """
+        Performs integrated QC and hybrid classification on a FASTA file, processing
+        in batches to conserve memory.
+        """
         logger.info(f"Starting integrated pipeline for {fasta_file}...")
         
+        # Load all raw sequences first
         raw_sequences, raw_seq_ids = [], []
         for record in SeqIO.parse(fasta_file, "fasta"):
             raw_sequences.append(str(record.seq))
             raw_seq_ids.append(record.id)
         
-        sequences, seq_ids, removed_report = self._quality_filter_sequences(raw_sequences, raw_seq_ids, min_len, max_len, max_n)
+        # Step 0: Perform Quality Control
+        sequences, seq_ids, removed_report = self._quality_filter_sequences(
+            raw_sequences, raw_seq_ids, min_len, max_len, max_n
+        )
         
         if not sequences:
             logger.warning("No sequences passed the quality filter.")
             return [], removed_report
 
+        # Step 1: Supervised Triage
         logger.info(f"Step 1: Running supervised classification on {len(sequences)} quality-passed sequences...")
         X_supervised = np.array([self._sequence_to_numerical(seq, self.sup_max_seq_len) for seq in sequences])
-        predictions = self.supervised_model.predict(X_supervised, verbose=0)
+        
+        # --- FIX IS HERE ---
+        # Predict in batches to prevent out-of-memory errors
+        predictions = self.supervised_model.predict(X_supervised, batch_size=32)
         
         triage_level = 'species' if 'species' in self.label_encoders else 'genus'
         logger.info(f"Using '{triage_level}' level for confidence triage.")
@@ -69,26 +81,45 @@ class HybridClassifier:
         confidences = np.max(probs, axis=1)
         labels = self.label_encoders[triage_level].inverse_transform(indices)
 
-        final_results, low_confidence_data = [], {'sequences': [], 'ids': []}
+        final_results = []
+        low_confidence_data = {'sequences': [], 'ids': []}
+
         for i in range(len(sequences)):
             if confidences[i] >= self.confidence_threshold:
-                final_results.append({'Sequence_ID': seq_ids[i], 'Status': 'Classified', 'Prediction': labels[i], 'Confidence': f"{confidences[i]:.4f}"})
+                final_results.append({
+                    'Sequence_ID': seq_ids[i], 
+                    'Status': 'Classified', 
+                    'Prediction': labels[i], 
+                    'Confidence': f"{confidences[i]:.4f}"
+                })
             else:
                 low_confidence_data['sequences'].append(sequences[i])
                 low_confidence_data['ids'].append(seq_ids[i])
+        
         logger.info(f"Supervised triage complete. Found {len(final_results)} high-confidence classifications.")
         
+        # Step 2: Unsupervised Clustering
         if low_confidence_data['sequences']:
             num_low_conf = len(low_confidence_data['sequences'])
             logger.info(f"Step 2: Running unsupervised clustering on {num_low_conf} low-confidence sequences...")
+            
             X_unsupervised = np.array([self._sequence_to_numerical(seq, self.unsup_max_seq_len) for seq in low_confidence_data['sequences']])
-            embeddings = self.unsupervised_encoder.predict(X_unsupervised, verbose=0)
+            
+            # --- AND FIX IS HERE ---
+            # Predict in batches here as well
+            embeddings = self.unsupervised_encoder.predict(X_unsupervised, batch_size=32)
+            
             clusterer = hdbscan.HDBSCAN(min_cluster_size=min_cluster_size, metric='euclidean', core_dist_n_jobs=-1)
             cluster_labels = clusterer.fit_predict(embeddings)
             
             for i in range(num_low_conf):
                 label = cluster_labels[i]
-                final_results.append({'Sequence_ID': low_confidence_data['ids'][i], 'Status': 'Novel_Cluster' if label != -1 else 'Unclustered', 'Prediction': f"Novel_Cluster_{label}" if label != -1 else 'Noise', 'Confidence': 'N/A'})
+                final_results.append({
+                    'Sequence_ID': low_confidence_data['ids'][i], 
+                    'Status': 'Novel_Cluster' if label != -1 else 'Unclustered', 
+                    'Prediction': f"Novel_Cluster_{label}" if label != -1 else 'Noise', 
+                    'Confidence': 'N/A'
+                })
             logger.info(f"Unsupervised clustering complete. Found {len(set(cluster_labels)) - (1 if -1 in cluster_labels else 0)} novel clusters.")
         else:
             logger.info("No low-confidence sequences to cluster.")
