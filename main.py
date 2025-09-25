@@ -1,7 +1,7 @@
 """
 Main entry point for the AI-Driven Hybrid eDNA Classifier pipeline.
-This script orchestrates the data preparation, model training, and 
-classification steps, providing a clean command-line interface.
+This script orchestrates data preparation, model training, and the final
+integrated classification and analysis workflow.
 """
 import argparse
 import os
@@ -20,6 +20,7 @@ from data_preparation import prepare_data
 from supervised_model import SupervisedEDNAClassifier
 from unsupervised_model import UnsupervisedEDNAExplorer
 from pipeline import HybridClassifier
+from analysis import run_analysis
 
 def main():
     parser = argparse.ArgumentParser(
@@ -59,10 +60,10 @@ def main():
     # --- Command to run the full pipeline on a sample ---
     parser_run = subparsers.add_parser(
         'run-pipeline', 
-        help="Run the full hybrid classification pipeline on a sample FASTA file."
+        help="Run the full hybrid classification and analysis pipeline on a sample."
     )
     parser_run.add_argument('--fasta_file', required=True, help="Path to the raw input sample FASTA file.")
-    parser_run.add_argument('--output_file', required=True, help="Path to save the output CSV results file.")
+    parser_run.add_argument('--output_dir', required=True, help="Directory to save all classification and analysis results.")
     parser_run.add_argument('--sup_model_path', default="models/supervised", help="Path to the trained supervised model directory.")
     parser_run.add_argument('--unsup_model_path', default="models/unsupervised", help="Path to the trained unsupervised model directory.")
     parser_run.add_argument('--confidence_threshold', type=float, default=0.5, help="Confidence threshold for supervised classification.")
@@ -94,22 +95,25 @@ def main():
         explorer.save_model(model_path=args.model_path)
 
     elif args.command == 'run-pipeline':
-        os.makedirs(os.path.dirname(args.output_file), exist_ok=True)
+        os.makedirs(args.output_dir, exist_ok=True)
+        
+        classification_csv_path = os.path.join(args.output_dir, 'classification_results.csv')
+        analysis_output_dir = os.path.join(args.output_dir, 'ecological_analysis')
+
         engine = HybridClassifier(
             supervised_path=args.sup_model_path,
             unsupervised_path=args.unsup_model_path,
             confidence_threshold=args.confidence_threshold
         )
-        # Note: The QC parameters are hardcoded in the pipeline module for simplicity, but could also be args
+        
         results, removed_report = engine.classify_fasta(
             fasta_file=args.fasta_file,
             min_cluster_size=args.min_cluster_size
         )
         
-        # --- Clean Reporting Logic ---
         if results:
             df = pd.DataFrame(results)
-            df.to_csv(args.output_file, index=False)
+            df.to_csv(classification_csv_path, index=False)
             
             print("\n" + "="*60)
             print("              CLASSIFICATION RESULTS SUMMARY")
@@ -120,9 +124,15 @@ def main():
             print(f"\nShowing a preview of the results:")
             print(df.head(10).to_string())
             print("\n...")
-            print(f"Full results for all {len(df)} sequences have been saved to:")
-            print(f"==> {os.path.abspath(args.output_file)}")
+            print(f"Full classification results have been saved to:")
+            print(f"==> {os.path.abspath(classification_csv_path)}")
             print("="*60)
+
+            # --- AUTOMATIC ANALYSIS STEP ---
+            logger.info("Automatically running ecological analysis on the results...")
+            run_analysis(result_files=[classification_csv_path], output_dir=analysis_output_dir)
+            logger.info(f"Ecological analysis complete. Summary saved in: {analysis_output_dir}")
+
         else:
             logger.info("Processing finished with no high-quality sequences to analyze.")
 
