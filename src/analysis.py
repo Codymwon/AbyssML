@@ -33,9 +33,19 @@ def run_analysis(result_files, output_dir):
     abundance_matrix.to_csv(matrix_path)
     logger.info(f"Abundance matrix saved to {matrix_path}")
 
-    # 2. Calculate and save alpha diversity
+    # --- START OF FIX ---
+    # 2. Calculate and save alpha diversity one metric at a time
     logger.info("Calculating alpha diversity...")
-    alpha_div_df = alpha_diversity(['observed_otus', 'shannon', 'simpson'], abundance_matrix.values, ids=abundance_matrix.index.tolist())
+    adiv_results = {}
+    metrics_to_calc = ['observed_otus', 'shannon', 'simpson']
+    for metric in metrics_to_calc:
+        adiv_results[metric] = alpha_diversity(
+            metric, abundance_matrix.values, ids=abundance_matrix.index.tolist()
+        )
+    
+    alpha_div_df = pd.DataFrame(adiv_results)
+    # --- END OF FIX ---
+
     alpha_path = os.path.join(output_dir, "alpha_diversity.csv")
     alpha_div_df.to_csv(alpha_path)
     logger.info(f"Alpha diversity metrics saved to {alpha_path}")
